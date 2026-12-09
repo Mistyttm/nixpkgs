@@ -249,6 +249,7 @@ stdenv.mkDerivation (finalAttrs: {
       materus
       fpletz
     ];
+    teams = with lib.teams; [ gaming ];
     license = with lib.licenses; [ gpl2Plus ] ++ optional withFdk fraunhofer-fdk;
     platforms = [
       "x86_64-linux"
