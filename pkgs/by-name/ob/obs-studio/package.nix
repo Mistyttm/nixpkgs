@@ -1,94 +1,84 @@
 {
-  uthash,
   lib,
   stdenv,
-  runCommand,
-  ninja,
-  nv-codec-headers-12,
-  fetchFromGitHub,
   fetchurl,
+  fetchFromGitHub,
+  alsa-lib,
+  apple-sdk_26,
+  asio,
   autoAddDriverRunpath,
+  blackmagic-desktop-video,
+  cef-binary,
+  cjson,
+  cmake,
+  curl,
+  darwin,
+  darwinMinVersionHook,
+  fdk_aac,
+  ffmpeg,
+  freetype,
+  jansson,
+  kdePackages,
+  libGL,
+  libajantv2,
+  libdatachannel,
+  libdrm,
+  libiconv,
+  libjack2,
+  libpulseaudio,
+  librist,
+  libv4l,
+  libva,
+  libvlc,
+  libvpl,
+  libxkbcommon,
+  lndir,
+  luajit,
+  makeBinaryWrapper,
+  mbedtls,
+  ninja,
+  nixosTests,
+  nlohmann_json,
+  nv-codec-headers-12,
+  obs-studio-plugins,
+  pciutils,
+  pipewire,
+  pkg-config,
+  python3,
+  qrcodegencpp,
+  qt6,
+  rnnoise,
+  runCommand,
+  simde,
+  speex,
+  srt,
+  swift,
+  swig,
+  uthash,
+  wayland,
+  websocketpp,
+  wrapGAppsHook3,
+  wrapOBS,
+  x264,
+  ajaSupport ? stdenv.hostPlatform.isLinux,
+  alsaSupport ? stdenv.hostPlatform.isLinux,
+  browserSupport ? (lib.importJSON ./cef.json).systems ? ${stdenv.hostPlatform.system},
   # Deprecated: OBS's libraries and modules now always find the driver's
   # libraries (CUDA, NVENC).
   cudaSupport ? null,
-  cmake,
-  fdk_aac,
-  ffmpeg,
-  jansson,
-  jackSupport ? stdenv.hostPlatform.isLinux,
-  libjack2,
-  libxkbcommon,
-  qt6,
-  speex,
-  libv4l,
-  x264,
-  curl,
-  wayland,
-  pkg-config,
-  vlcSupport ? stdenv.hostPlatform.isLinux,
-  libvlc,
-  libGL,
-  mbedtls,
-  wrapGAppsHook3,
-  scriptingSupport ? true,
-  luajit,
-  swig,
-  python3,
-  alsaSupport ? stdenv.hostPlatform.isLinux,
-  alsa-lib,
-  pulseaudioSupport ? stdenv.hostPlatform.isLinux,
-  libpulseaudio,
-  browserSupport ? (lib.importJSON ./cef.json).systems ? ${stdenv.hostPlatform.system},
-  cef-binary,
-  pciutils,
-  pipewireSupport ? stdenv.hostPlatform.isLinux,
-  withFdk ? true,
-  pipewire,
-  libdrm,
-  librist,
-  cjson,
-  libva,
-  srt,
-  nlohmann_json,
-  websocketpp,
-  asio,
-  ajaSupport ? stdenv.hostPlatform.isLinux,
-  libajantv2,
   decklinkSupport ? false,
+  jackSupport ? stdenv.hostPlatform.isLinux,
+  pipewireSupport ? stdenv.hostPlatform.isLinux,
+  pulseaudioSupport ? stdenv.hostPlatform.isLinux,
+  scriptingSupport ? true,
+  vlcSupport ? stdenv.hostPlatform.isLinux,
   webrtcSupport ? true,
-  blackmagic-desktop-video,
-  libdatachannel,
-  libvpl,
-  qrcodegencpp,
-  simde,
-  kdePackages,
-  apple-sdk_26,
-  darwinMinVersionHook,
-  swift,
-  rnnoise,
-  freetype,
-  libiconv,
-  lndir,
-  makeBinaryWrapper,
-  darwin,
-  nixosTests,
-  wrapOBS,
-  obs-studio-plugins,
+  withFdk ? true,
 }:
 
 let
   inherit (lib) optional optionals;
   inherit (stdenv.hostPlatform) isDarwin isLinux;
-
-  # The CEF builds that OBS's CMakePresets.json pins, which update.sh follows.
-  cefInfo = lib.importJSON ./cef.json;
-  cefSystem =
-    cefInfo.systems.${stdenv.hostPlatform.system}
-      or (throw "Unsupported system ${stdenv.hostPlatform.system}");
-  cefSrc = fetchurl {
-    url = "https://cdn-fastly.obsproject.com/downloads/cef_binary_${cefInfo.version}_${cefSystem.name}_v${toString cefSystem.revision}.tar.xz";
-    inherit (cefSystem) hash;
-  };
 
   cef =
     if isDarwin then
@@ -104,6 +94,16 @@ let
         src = cefSrc;
       };
 
+  # The CEF builds that OBS's CMakePresets.json pins, which update.sh follows.
+  cefInfo = lib.importJSON ./cef.json;
+  cefSrc = fetchurl {
+    inherit (cefSystem) hash;
+    url = "https://cdn-fastly.obsproject.com/downloads/cef_binary_${cefInfo.version}_${cefSystem.name}_v${toString cefSystem.revision}.tar.xz";
+  };
+  cefSystem =
+    cefInfo.systems.${stdenv.hostPlatform.system}
+      or (throw "Unsupported system ${stdenv.hostPlatform.system}");
+
   # Libraries that OBS opens at runtime: libGL (libobs-opengl), libvlc
   # (vlc-video, through libobs) and the DeckLink API (decklink).
   runtimeLibraries = [
@@ -117,7 +117,11 @@ stdenv.mkDerivation (finalAttrs: {
     lib.warnIf (cudaSupport != null)
       "obs-studio: cudaSupport is deprecated and does nothing, OBS always finds the driver's libraries"
       "obs-studio";
+
   version = "33.0.3";
+
+  __structuredAttrs = true;
+  strictDeps = true;
 
   src = fetchFromGitHub {
     owner = "obsproject";
@@ -126,11 +130,6 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-171bpL3Mn/3RFqu1ATE+3u8xoVHqhCPQYM9HdqWv5OY=";
     fetchSubmodules = true;
   };
-
-  strictDeps = true;
-  __structuredAttrs = true;
-
-  separateDebugInfo = isLinux;
 
   patches = [
     # OBS's default VST paths miss Nix profiles
@@ -141,6 +140,10 @@ stdenv.mkDerivation (finalAttrs: {
   # header, the bundle's rpaths and install names, GNU extensions for the SDK's
   # modules).
   ++ optional isDarwin ./darwin-ninja.patch;
+
+  postPatch = ''
+    cp ${./CMakeUserPresets.json} ./CMakeUserPresets.json
+  '';
 
   nativeBuildInputs = [
     cmake
@@ -214,16 +217,6 @@ stdenv.mkDerivation (finalAttrs: {
 
   propagatedBuildInputs = [ simde ];
 
-  postPatch = ''
-    cp ${./CMakeUserPresets.json} ./CMakeUserPresets.json
-  '';
-
-  # clang and swiftc cache the SDK's modules (mac-avcapture's @import) in the
-  # user's cache directory, which a sandbox withholds, and then under $HOME.
-  preConfigure = lib.optionalString isDarwin ''
-    export HOME=$(mktemp -d)
-  '';
-
   cmakeFlags = [
     "--preset"
     "nixpkgs-${if isDarwin then "darwin" else "linux"}"
@@ -267,6 +260,12 @@ stdenv.mkDerivation (finalAttrs: {
   ]
   ++ lib.optional browserSupport (lib.cmakeFeature "CEF_ROOT_DIR" "${cef}");
 
+  # clang and swiftc cache the SDK's modules (mac-avcapture's @import) in the
+  # user's cache directory, which a sandbox withholds, and then under $HOME.
+  preConfigure = lib.optionalString isDarwin ''
+    export HOME=$(mktemp -d)
+  '';
+
   # What Xcode would embed in the bundle: OBS's frameworks, libraries and
   # plugins, Lua's module, CEF and its helpers, and Qt's plugins, where the
   # bundle's qt.conf has Qt look for them.
@@ -295,21 +294,16 @@ stdenv.mkDerivation (finalAttrs: {
       cp ../cmake/macos/resources/AppIcon.icns $contents/Resources/
       substitute ${./Info.plist} $contents/Info.plist --subst-var-by version ${finalAttrs.version}
       makeBinaryWrapper $contents/MacOS/OBS $out/bin/obs
-
-      # libobs and obs-frontend-api to build plugins with, and libobs where the
-      # cc-wrapper and CMake look for a dependency's frameworks
+    ''
+    # libobs and obs-frontend-api to build plugins with, and libobs where the
+    # cc-wrapper and CMake look for a dependency's frameworks
+    + ''
       cmake --install . --component Development --prefix $out
       mkdir $out/Library
       ln -s ../Frameworks $out/Library/Frameworks
     ''
   );
 
-  # For plugins on darwin: OBS's plugin template without Xcode, and their
-  # bundles in lib/obs-plugins.
-  setupHook = if isDarwin then ./setup-hook.sh else null;
-
-  dontWrapQtApps = isDarwin;
-  dontWrapGApps = true;
   preFixup = lib.optionalString isLinux (
     ''
       qtWrapperArgs+=(''${gappsWrapperArgs[@]})
@@ -337,23 +331,19 @@ stdenv.mkDerivation (finalAttrs: {
     ''
   );
 
+  dontWrapGApps = true;
+  dontWrapQtApps = isDarwin;
+  separateDebugInfo = isLinux;
+  # For plugins on darwin: OBS's plugin template without Xcode, and their
+  # bundles in lib/obs-plugins.
+  setupHook = if isDarwin then ./setup-hook.sh else null;
+
   passthru = {
     inherit cef python3;
-    updateScript = ./update.sh;
-
     # obs-studio-plugins, built against this OBS
     plugins = obs-studio-plugins.override (prev: {
       callPackage = path: args: prev.callPackage path ({ obs-studio = finalAttrs.finalPackage; } // args);
     });
-
-    # OBS with plugins from its plugin set, as
-    # obs-studio.withPlugins (plugins: [ plugins.wlrobs ])
-    withPlugins =
-      f:
-      wrapOBS.override { obs-studio = finalAttrs.finalPackage; } {
-        plugins = f finalAttrs.passthru.plugins;
-      };
-
     tests = {
       nixos = nixosTests.obs-studio;
       # Every plugin for this platform
@@ -368,6 +358,14 @@ stdenv.mkDerivation (finalAttrs: {
         ) (lib.attrValues plugins)
       );
     };
+    updateScript = ./update.sh;
+    # OBS with plugins from its plugin set, as
+    # obs-studio.withPlugins (plugins: [ plugins.wlrobs ])
+    withPlugins =
+      f:
+      wrapOBS.override { obs-studio = finalAttrs.finalPackage; } {
+        plugins = f finalAttrs.passthru.plugins;
+      };
   };
 
   meta = {
@@ -378,6 +376,7 @@ stdenv.mkDerivation (finalAttrs: {
     '';
     homepage = "https://obsproject.com";
     changelog = "https://github.com/obsproject/obs-studio/releases/tag/${finalAttrs.version}";
+    license = with lib.licenses; AND ([ gpl2Plus ] ++ optional withFdk fraunhofer-fdk);
     maintainers = with lib.maintainers; [
       jb55
       materus
@@ -385,8 +384,6 @@ stdenv.mkDerivation (finalAttrs: {
       moeleak
       mistyttm
     ];
-    teams = with lib.teams; [ obs ];
-    license = with lib.licenses; [ gpl2Plus ] ++ optional withFdk fraunhofer-fdk;
     platforms = [
       "x86_64-linux"
       "i686-linux"
@@ -394,5 +391,6 @@ stdenv.mkDerivation (finalAttrs: {
       "aarch64-darwin"
     ];
     mainProgram = "obs";
+    teams = with lib.teams; [ obs ];
   };
 })
