@@ -338,7 +338,7 @@ stdenv.mkDerivation (finalAttrs: {
   );
 
   passthru = {
-    inherit cef;
+    inherit cef python3;
     updateScript = ./update.sh;
 
     # obs-studio-plugins, built against this OBS
