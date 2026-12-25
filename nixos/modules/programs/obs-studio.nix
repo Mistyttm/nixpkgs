@@ -2,19 +2,70 @@
   pkgs,
   lib,
   config,
+  utils,
   ...
 }:
 
 let
   cfg = config.programs.obs-studio;
+
+  # Contents by path in ~/.config/obs-studio
+  files = lib.filterAttrs (_: content: content != { }) (
+    {
+      "global.ini" = cfg.settings.global;
+      "user.ini" = cfg.settings.user;
+    }
+    // lib.concatMapAttrs (
+      name:
+      lib.mapAttrs' (
+        file:
+        lib.nameValuePair "basic/profiles/${name}/${file}.${if file == "basic" then "ini" else "json"}"
+      )
+    ) cfg.settings.profiles
+    // lib.mapAttrs' (name: lib.nameValuePair "basic/scenes/${name}.json") cfg.settings.scenes
+    // lib.concatMapAttrs (
+      plugin: lib.mapAttrs' (file: lib.nameValuePair "plugin_config/${plugin}/${file}.json")
+    ) cfg.settings.plugins
+  );
+
+  # Run before each start, as OBS replaces its files (even links) when it saves
+  writeSettings = pkgs.writeShellApplication {
+    name = "obs-studio-write-settings";
+    runtimeInputs = with pkgs; [
+      coreutils
+      crudini
+      jq
+    ];
+    checkPhase = "";
+    text = ''
+      umask 077
+      dir=''${XDG_CONFIG_HOME:-$HOME/.config}/obs-studio
+      mkdir -p "$dir"
+      cd "$dir"
+      ${utils.genJqSecretsReplacementSnippet files ".nix.json"}
+      jq -r 'keys[]' .nix.json | while read -r file; do
+        mkdir -p "$(dirname "$file")"
+        [[ ! -e $file ]] || cp --update=none "$file" "$file.pre-nix"
+        ${lib.optionalString (!cfg.mutableSettings) ''rm -f "$file"''}
+        touch "$file"
+        if [[ $file == *.ini ]]; then
+          jq -r --arg file "$file" '.[$file] | to_entries[] | "[\(.key)]", (.value | to_entries[] | "\(.key)=\(.value)")' .nix.json |
+            crudini --ini-options=nospace --merge "$file"
+        else
+          jq --arg file "$file" --slurpfile old "$file" '($old[0] // {}) * .[$file]' .nix.json > .new.json
+          mv .new.json "$file"
+        fi
+      done
+      rm .nix.json
+    '';
+  };
 in
 {
   options.programs.obs-studio = {
-    enable = lib.mkEnableOption "Free and open source software for video recording and live streaming";
+    enable = lib.mkEnableOption "OBS Studio, free and open source software for video recording and live streaming";
 
     package = lib.mkPackageOption pkgs "obs-studio" {
       nullable = true;
-      example = "obs-studio";
     };
 
     finalPackage = lib.mkOption {
@@ -25,10 +76,51 @@ in
     };
 
     plugins = lib.mkOption {
+      type = with lib.types; coercedTo (listOf package) lib.const (functionTo (listOf package));
       default = [ ];
-      example = lib.literalExpression "[ pkgs.obs-studio-plugins.wlrobs ]";
-      description = "Optional OBS plugins.";
-      type = lib.types.listOf lib.types.package;
+      example = lib.literalExpression "with pkgs.obs-studio-plugins; [ wlrobs ]";
+      description = ''
+        OBS plugins. Use a function, `plugins: [ plugins.wlrobs ]`, to get them
+        built against a custom {option}`package`.
+      '';
+    };
+
+    settings = lib.mkOption {
+      type = lib.types.submodule {
+        options = lib.genAttrs [ "global" "user" "profiles" "scenes" "plugins" ] (
+          name:
+          lib.mkOption {
+            type = lib.types.attrsOf (pkgs.formats.json { }).type;
+            default = { };
+            description = "OBS ${name} settings.";
+          }
+        );
+      };
+      default = { };
+      example = {
+        user.Basic.Profile = "Streaming";
+        profiles.Streaming = {
+          basic.Video.FPSCommon = 60;
+          service.settings.key._secret = "/run/secrets/stream-key";
+        };
+        scenes.Desk.sources = [
+          {
+            name = "Screen";
+            id = "pipewire-screen-capture-source";
+          }
+        ];
+        plugins.obs-websocket.config.server_enabled = true;
+      };
+      description = ''
+        Settings to write to {file}`~/.config/obs-studio` when OBS starts, in
+        OBS's own format. Set `_secret` to a path to read a value from a file.
+      '';
+    };
+
+    mutableSettings = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Whether to keep changes made in OBS to undeclared settings.";
     };
 
     enableVirtualCamera = lib.mkOption {
@@ -42,14 +134,32 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = lib.singleton {
-      assertion = cfg.package == null -> cfg.plugins == [ ];
-      message = "Plugins cannot be set if package is null";
-    };
+    assertions = [
+      {
+        assertion = cfg.package == null -> files == { } && cfg.plugins pkgs.obs-studio-plugins == [ ];
+        message = "programs.obs-studio: plugins and settings need a package.";
+      }
+    ];
 
-    programs.obs-studio.finalPackage = lib.mapNullable (
-      obs-studio: pkgs.wrapOBS.override { inherit obs-studio; } { plugins = cfg.plugins; }
-    ) cfg.package;
+    programs.obs-studio.finalPackage =
+      let
+        package =
+          if cfg.package == null || cfg.plugins pkgs.obs-studio-plugins == [ ] then
+            cfg.package
+          else
+            cfg.package.withPlugins cfg.plugins;
+      in
+      if package == null || files == { } then
+        package
+      else
+        pkgs.symlinkJoin {
+          inherit (package) name meta passthru;
+          paths = [ package ];
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          postBuild = ''
+            wrapProgram $out/bin/obs --run "${lib.getExe writeSettings} || true"
+          '';
+        };
 
     environment.systemPackages = lib.optional (cfg.finalPackage != null) cfg.finalPackage;
 
@@ -65,8 +175,12 @@ in
     security.polkit.enable = lib.mkIf cfg.enableVirtualCamera true;
   };
 
-  meta.maintainers = with lib.maintainers; [
-    CaptainJawZ
-    GaetanLepage
-  ];
+  meta = {
+    maintainers = with lib.maintainers; [
+      CaptainJawZ
+      GaetanLepage
+      mistyttm
+    ];
+    teams = [ lib.teams.obs ];
+  };
 }
