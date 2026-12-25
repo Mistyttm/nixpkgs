@@ -40,6 +40,10 @@
   libpulseaudio,
   browserSupport ? (lib.importJSON ./cef.json).systems ? ${stdenv.hostPlatform.system},
   cef-binary,
+  # Browser docks (Docks > Custom Browser Docks) on Wayland, where the OBS
+  # Project disables them, by running OBS through XWayland. The OBS Project does
+  # not support this: report issues to Nixpkgs.
+  unofficialBrowserDockSupport ? false,
   pciutils,
   pipewireSupport ? stdenv.hostPlatform.isLinux,
   withFdk ? true,
@@ -112,6 +116,10 @@ let
   ++ optional vlcSupport libvlc
   ++ optional decklinkSupport blackmagic-desktop-video;
 in
+assert lib.assertMsg (
+  unofficialBrowserDockSupport -> isLinux && browserSupport
+) "obs-studio: unofficialBrowserDockSupport is for Linux and needs browserSupport";
+
 stdenv.mkDerivation (finalAttrs: {
   pname =
     lib.warnIf (cudaSupport != null)
@@ -132,11 +140,18 @@ stdenv.mkDerivation (finalAttrs: {
 
   separateDebugInfo = isLinux;
 
+  patches = [
+    # Tell users that this is an unofficial build, and send them to Nixpkgs
+    # instead of the OBS Project for support.
+    ./nixpkgs-support.patch
+  ]
+  # Applies on top of nixpkgs-support.patch
+  ++ optional unofficialBrowserDockSupport ./unofficial-browser-docks.patch
   # Build with Ninja instead of Xcode: without its Xcode, SDK and buildspec
   # checks, and with what Xcode would set up (ARC, modules, Swift's bridging
   # header, the bundle's rpaths and install names, GNU extensions for the SDK's
   # modules).
-  patches = optional isDarwin ./darwin-ninja.patch;
+  ++ optional isDarwin ./darwin-ninja.patch;
 
   nativeBuildInputs = [
     cmake
@@ -367,6 +382,9 @@ stdenv.mkDerivation (finalAttrs: {
     longDescription = ''
       OBS Studio is a rewrite of what was formerly known as Open Broadcaster
       Software, software for efficiently recording and streaming live video.
+
+      This is an unofficial build, which the OBS Project does not support.
+      Report issues with it to Nixpkgs, and not to the OBS Project.
     '';
     homepage = "https://obsproject.com";
     changelog = "https://github.com/obsproject/obs-studio/releases/tag/${finalAttrs.version}";

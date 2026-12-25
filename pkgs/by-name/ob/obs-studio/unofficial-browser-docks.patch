@@ -1,0 +1,65 @@
+--- a/frontend/data/locale/en-US.ini
++++ b/frontend/data/locale/en-US.ini
+@@ -1734,3 +1734,4 @@
+ Nixpkgs.About="This is an unofficial build from Nixpkgs, which the OBS Project does not support. Report issues to <a href='%1'>Nixpkgs</a>."
+ Nixpkgs.Notice.Title="Unofficial Build of OBS Studio"
+ Nixpkgs.Notice.Text="<b>This build of OBS Studio comes from Nixpkgs. The OBS Project does not make or support it.</b><br><br>Please do not ask for help with it on the OBS forums, Discord or GitHub. Report any issue to Nixpkgs instead:<br><a href='%1'>%1</a>"
++Nixpkgs.BrowserDocks="Browser docks on Wayland are an unofficial feature of this Nixpkgs build. Report issues with them to <a href='%1'>Nixpkgs</a>, not to the OBS Project."
+--- a/frontend/dialogs/OBSExtraBrowsers.cpp
++++ b/frontend/dialogs/OBSExtraBrowsers.cpp
+@@ -1,6 +1,8 @@
+ #include "OBSExtraBrowsers.hpp"
+ #include "ui_OBSExtraBrowsers.h"
++#include "ui-config.h"
+ 
++#include <OBSApp.hpp>
+ #include <utility/ExtraBrowsersDelegate.hpp>
+ 
+ #include "moc_OBSExtraBrowsers.cpp"
+@@ -8,6 +10,10 @@
+ OBSExtraBrowsers::OBSExtraBrowsers(QWidget *parent) : QDialog(parent), ui(new Ui::OBSExtraBrowsers)
+ {
+ 	ui->setupUi(this);
++	ui->label->setText(QTStr("ExtraBrowsers.Info") + "<br><br><b>" +
++			   QTStr("Nixpkgs.BrowserDocks").arg(NIXPKGS_ISSUES_URL) + "</b>");
++	ui->label->setTextFormat(Qt::RichText);
++	ui->label->setOpenExternalLinks(true);
+ 
+ 	setAttribute(Qt::WA_DeleteOnClose, true);
+ 	setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+--- a/frontend/OBSApp.cpp
++++ b/frontend/OBSApp.cpp
+@@ -1300,6 +1300,7 @@
+ 		setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+ 
+ 		blog(LOG_INFO, "Platform: Wayland");
++		blog(LOG_WARNING, "Browser docks need X11 or XWayland, and are not available");
+ 	}
+ #endif
+ 
+--- a/frontend/obs-main.cpp
++++ b/frontend/obs-main.cpp
+@@ -537,7 +537,23 @@
+ 	 * elements (e.g. Hotkeys) and it is actually faster to disable it. */
+ 	qputenv("QT_NO_SUBTRACTOPAQUESIBLINGS", "1");
+ 
++	/* CEF can only embed browser docks in X11 windows, so prefer X11 (XWayland)
++	 * to Wayland. Any other platform that the user asks for is kept, and the
++	 * environment is restored for the programs that OBS starts. */
++	const bool hasQtPlatform = qEnvironmentVariableIsSet("QT_QPA_PLATFORM");
++	const QByteArray qtPlatform = qgetenv("QT_QPA_PLATFORM");
++	if (qtPlatform.isEmpty() || qtPlatform.startsWith("wayland")) {
++		qputenv("QT_QPA_PLATFORM", "xcb;wayland");
++	}
++
+ 	OBSApp program(argc, argv, profilerNameStore.get());
++
++	if (hasQtPlatform) {
++		qputenv("QT_QPA_PLATFORM", qtPlatform);
++	} else {
++		qunsetenv("QT_QPA_PLATFORM");
++	}
++
+ 	try {
+ 		QAccessible::installFactory(accessibleFactory);
+ 		QFontDatabase::addApplicationFont(":/fonts/OpenSans-Regular.ttf");
